@@ -133,6 +133,10 @@ QVariantMap buildEntries(const QStringList &files)
             QStringLiteral(
                     R"(^(?<group>[a-zA-Z][\w-]*?[\-_]?)(?:[1-9]\d*|[0-9a-fA-F]{32})\/(?<key>[\w\-]+)$)"));
 
+    const auto knownSections = configSections();
+    // written by gonnect, does not need to be validated
+    static QStringList skipSections = {"page_home-widget_0"};
+
     for (const auto &file : files) {
         const QSettings tmpSettings(file, QSettings::IniFormat);
 
@@ -145,19 +149,23 @@ QVariantMap buildEntries(const QStringList &files)
 
         // Copy over all keys, overwriting older values if desired
         const QStringList keys = tmpSettings.allKeys();
-        const auto knownSections = configSections();
 
         for (const auto &key : keys) {
             if (key.startsWith("scope/")) {
                 continue;
             }
-            if (shouldValidate && !knownSections.contains(key)) {
+            qsizetype slashIndex = key.indexOf('/');
+            auto section = (slashIndex != -1)
+                    ? QStringView(key).first(slashIndex)
+                    : QStringView(key);
+            if (shouldValidate && !knownSections.contains(key) && !skipSections.contains(section)) {
                 auto match = numberedGroupRegex.match(key);
                 if (match.hasMatch()) {
                     // check for key with number 0
+                    QString zeroSection = match.capturedView("group") + u"0"_s;
                     QString zeroKey =
-                            match.capturedView("group") + u"0/"_s + match.capturedView("key");
-                    if (!knownSections.contains(zeroKey)) {
+                            zeroSection + u"/"_s + match.capturedView("key");
+                    if (!knownSections.contains(zeroKey) && !skipSections.contains(zeroSection)) {
                         qCWarning(lcReadOnlySettings)
                                 << "invalid config section:" << key << "read from:" << file;
                     }
